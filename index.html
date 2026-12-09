@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<title>מי זה?</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="מי זה?">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #FFFFFF; --surface: #F3F4F6; --line: #E5E7EB;
+    --text: #111827; --muted: #6B7280;
+    --green: #16A34A; --orange: #D97706; --red: #B00020;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Heebo", system-ui, sans-serif; font-size: 16px; -webkit-tap-highlight-color: transparent; }
+  button { font-family: inherit; }
+
+  /* loading screen */
+  #loading-screen { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; padding: 20px; text-align: center; z-index: 10; }
+  #loading-screen h1 { margin: 0; font-size: 28px; font-weight: 800; }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--text);
+    animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .small { font-size: 13px; color: var(--muted); margin: 0; }
+  #load-error { color: var(--red); font-size: 15px; margin: 0; max-width: 320px; }
+
+  /* main screen */
+  .wrap { max-width: 460px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; gap: 16px;
+    padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); }
+  .top { display: flex; flex-direction: column; gap: 2px; }
+  .top h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .viewfinder { position: relative; width: 100%; max-width: 420px; aspect-ratio: 1 / 1; margin: 0 auto;
+    border-radius: 24px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); }
+  .viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .viewfinder video.mirror { transform: scaleX(-1); }
+  .vf-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; padding: 24px; text-align: center; color: var(--muted); }
+  .viewfinder img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: var(--surface); }
+  .flash { position: absolute; inset: 0; background: #FFFFFF; opacity: 0; pointer-events: none; }
+  .flash.on { animation: flash 0.25s ease-out; }
+  @keyframes flash { from { opacity: 0.85; } to { opacity: 0; } }
+  .back-pill { position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 0 16px; border: none; border-radius: 999px;
+    background: rgba(17, 24, 39, 0.75); color: #FFFFFF; font-family: inherit; font-size: 13px; cursor: pointer; }
+  .result { min-height: 132px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 6px; }
+
+  /* the personal card (90% and up) and its confetti */
+  .card { width: 100%; max-width: 340px; border-radius: 16px; padding: 14px 18px; display: flex; flex-direction: column;
+    align-items: center; gap: 4px; color: var(--text); }
+  .card.pop { animation: card-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes card-in { from { opacity: 0; transform: translateY(24px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .card-head { display: flex; align-items: center; gap: 10px; }
+  .card-emoji { font-size: 36px; line-height: 1; }
+  .card-line { margin: 0; font-size: 15px; }
+  .card .bar { background: rgba(17, 24, 39, 0.12); }
+  .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; }
+  .confetti i { position: absolute; top: -14px; width: 8px; height: 12px; border-radius: 2px; }
+  .invisible { visibility: hidden; }
+  #switch-cam svg { transition: transform 0.3s ease; }
+  #switch-cam.turned svg { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .card.pop, .fade { animation: none; } #switch-cam svg { transition: none; } }
+  .hint { font-size: 15px; color: var(--muted); margin: 0; }
+  .fade { animation: fade-in 0.2s ease-out; }
+  @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .res-name { font-size: 40px; font-weight: 800; line-height: 1.1; margin: 0; }
+  .res-unsure { font-size: 28px; font-weight: 800; color: var(--orange); line-height: 1.2; margin: 0; }
+  .res-sub { font-size: 13px; color: var(--muted); margin: 0; }
+  .res-error { font-size: 15px; color: var(--red); margin: 0; }
+  .bar-row { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 280px; }
+  .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; border-radius: 2px; }
+  .pct { font-size: 15px; font-weight: 500; min-width: 40px; }
+  .dots { display: flex; gap: 6px; }
+  .dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); animation: dot 0.9s infinite ease-in-out; }
+  .dots span:nth-child(2) { animation-delay: 0.15s; }
+  .dots span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes dot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+  .controls { display: flex; align-items: center; justify-content: space-between; padding: 0 12px; margin-top: auto; }
+  .icon-btn { width: 44px; height: 44px; border: none; background: transparent; color: var(--muted); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .shutter { width: 72px; height: 72px; border-radius: 50%; border: 4px solid var(--text); background: var(--bg);
+    padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: transform 0.1s; }
+  .shutter::after { content: ""; width: 54px; height: 54px; border-radius: 50%; background: var(--text); }
+  .shutter:active { transform: scale(0.92); }
+  .toggles { display: flex; justify-content: center; gap: 24px; }
+  .toggle { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; font-size: 13px; color: var(--muted); cursor: pointer; }
+
+  /* credit line: "נוצר על ידי אליאב ואליה", with a thin line on each side */
+  .credit { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0;
+    font-size: 13px; color: var(--muted); letter-spacing: 0.2px; }
+  .credit::before, .credit::after { content: ""; height: 1px; width: 36px; background: var(--line); }
+  .credit b { color: var(--text); font-weight: 500; }
+  #loading-screen .credit { position: absolute; bottom: calc(24px + env(safe-area-inset-bottom)); left: 0; right: 0; }
+  #load-detail { margin: 0; max-width: 320px; font: 12px ui-monospace, monospace; color: var(--muted);
+    direction: ltr; text-align: left; white-space: pre-wrap; }
+
+  /* buttons with text */
+  .btn-dark, .btn-light { min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: inherit; font-size: 15px; cursor: pointer; }
+  .btn-dark { border: none; background: var(--text); color: #FFFFFF; }
+  .btn-light { border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+
+  /* no camera: message inside the square */
+  .vf-title { margin: 0; font-size: 15px; font-weight: 500; color: var(--text); }
+  .vf-text { margin: 0; max-width: 260px; font-size: 13px; color: var(--muted); }
+
+  /* demo mode banner */
+  .demo-banner { margin-top: 8px; padding: 8px 12px; border-radius: 12px; background: #FEF3C7; color: #92400E;
+    font-size: 13px; text-align: center; }
+
+  /* test mode: every probability, 4 digits */
+  .test-card { background: var(--surface); border-radius: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .test-title { margin: 0; font-size: 13px; color: var(--muted); }
+  .test-row { display: flex; justify-content: space-between; direction: ltr; font-size: 13px; }
+  .test-row .val { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--text); }
+
+  /* phone held sideways: viewfinder on the right, result and buttons on the left */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .wrap { max-width: 900px; display: grid; grid-template-columns: auto 1fr; align-content: start;
+      column-gap: 24px; row-gap: 8px; }
+    .top { grid-column: 1 / -1; }
+    .viewfinder { grid-row: 2 / span 5; grid-column: 1; width: min(70dvh, 420px); }
+    .result, .test-card, .controls, .toggles, .wrap > .credit { grid-column: 2; }
+    .controls { margin-top: 0; }
+    .wrap { padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .toggle { min-height: 32px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading-screen">
+  <h1>מי זה?</h1>
+  <div class="spinner" id="spinner"></div>
+  <p class="small" id="load-text">טוען… בפעם הראשונה זה לוקח כמה שניות</p>
+  <p id="load-error" hidden></p>
+  <pre id="load-detail" hidden></pre>
+  <button class="btn-light" id="demo-btn" hidden>מצב הדגמה</button>
+  <p class="credit">נוצר על ידי <b>אליאב ואליה</b></p>
+</div>
+
+<main class="wrap" id="app" hidden>
+  <div class="top">
+    <h1>מי זה?</h1>
+    <p class="small" id="known"></p>
+    <div class="demo-banner" id="demo-banner" hidden>מצב הדגמה: התוצאות לא אמיתיות</div>
+  </div>
+
+  <div class="viewfinder">
+    <video id="camera" playsinline muted></video>
+    <img id="photo" alt="התמונה שנבחרה" hidden>
+    <div class="vf-message" id="vf-message" hidden></div>
+    <div class="flash" id="flash"></div>
+    <button class="back-pill" id="back-to-camera" hidden>חזרה למצלמה</button>
+  </div>
+
+  <div class="result" id="result">
+    <p class="hint">שימו את הפרצוף בריבוע ולחצו צלם</p>
+  </div>
+
+  <div class="test-card" id="test-card" hidden></div>
+
+  <div class="controls">
+    <label class="icon-btn" aria-label="בחר תמונה" title="בחר תמונה">
+      <input type="file" accept="image/*" id="file-input" hidden>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8h.01"/><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 16l5-5c.9-.9 2.1-.9 3 0l5 5"/><path d="M14 14l1-1c.9-.9 2.1-.9 3 0l3 3"/></svg>
+    </label>
+    <button class="shutter" id="shutter" aria-label="צלם" title="צלם"></button>
+    <button class="icon-btn invisible" id="switch-cam" aria-label="החלף מצלמה" title="החלף מצלמה">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><path d="M11.245 15.904a3 3 0 0 0 3.755-2.904m-2.25-2.905a3 3 0 0 0-3.75 2.905"/><path d="M14 13h2v2"/><path d="M10 13H8v-2"/></svg>
+    </button>
+  </div>
+
+  <div class="toggles">
+    <label class="toggle"><input type="checkbox" id="live-mode"> זיהוי רציף</label>
+    <label class="toggle"><input type="checkbox" id="test-mode"> מצב בדיקה</label>
+  </div>
+  <p class="credit">נוצר על ידי <b>אליאב ואליה</b></p>
+</main>
+
+<!-- ============ FIXED TECHNICAL BLOCK (tested): copy as is ============ -->
+<script type="importmap">
+{ "imports": {
+  "@litertjs/core": "https://cdn.jsdelivr.net/npm/@litertjs/core@2.6.0/dist/index.js",
+  "@litertjs/wasm-utils": "https://cdn.jsdelivr.net/npm/@litertjs/wasm-utils@2.6.0/dist/index.js"
+} }
+</script>
+<script type="module">
+import { loadLiteRt, loadAndCompile, Tensor } from "@litertjs/core";
+
+let engine = null, model = null, labels = [], SIZE = 160;
+
+// Loads the engine (about 11 MB, once) and the two files that sit next to index.html.
+async function loadModel(modelUrl = "model.tflite", labelsUrl = "labels.json") {
+  engine = engine || loadLiteRt("https://cdn.jsdelivr.net/npm/@litertjs/core@2.6.0/wasm/");
+  await engine;                                                      // the engine loads only once
+  model = await loadAndCompile(modelUrl, { accelerator: "wasm" });
+  const shape = Array.from(model.getInputDetails()[0].shape);       // e.g. [1, 160, 160, 3]
+  if (shape[0] !== 1) throw new Error("model.tflite has input " + JSON.stringify(shape) + "; export it again with the export cell (batch of 1)");
+  SIZE = shape[1];
+  labels = (await (await fetch(labelsUrl)).json()).labels;
+  return labels;
+}
+
+// source: <video> (live camera), <img> or <canvas>. Returns [{label, prob}], highest first.
+async function predict(source) {
+  const w = source.videoWidth || source.naturalWidth || source.width;
+  const h = source.videoHeight || source.naturalHeight || source.height;
+  if (!model) throw new Error("call loadModel() first");
+  if (!w || !h) throw new Error("the image or the camera is not ready yet");
+  const side = Math.min(w, h);                                       // CONTRACT 1: the center square, never stretched
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(source, (w - side) / 2, (h - side) / 2, side, side, 0, 0, SIZE, SIZE);
+  const rgba = ctx.getImageData(0, 0, SIZE, SIZE).data;
+  const x = new Float32Array(SIZE * SIZE * 3);                       // CONTRACT 2: RGB 0-255, NO division by 255
+  for (let i = 0, j = 0; i < rgba.length; i += 4) { x[j++] = rgba[i]; x[j++] = rgba[i + 1]; x[j++] = rgba[i + 2]; }
+  const input = new Tensor(x, [1, SIZE, SIZE, 3]);
+  const outputs = await model.run(input);
+  const probs = Array.from(outputs[0].toTypedArray());
+  input.delete(); outputs.forEach(t => t.delete());
+  return probs.map((p, i) => ({ label: labels[i], prob: p }))       // CONTRACT 3: the order of labels.json
+              .sort((a, b) => b.prob - a.prob);
+}
+
+// Starts the camera in a <video>. facing: "user" (front) or "environment" (back).
+async function startCamera(video, facing = "user") {
+  if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ audio: false,
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } } });
+  video.muted = true; video.playsInline = true; video.setAttribute("playsinline", "");
+  await video.play();
+}
+
+// Phones have no console: show every error on the screen.
+function showError(msg) {
+  let box = document.getElementById("error-box");
+  if (!box) { box = document.createElement("pre"); box.id = "error-box";
+    box.style.cssText = "position:fixed;bottom:0;left:0;right:0;max-height:40%;overflow:auto;margin:0;padding:8px;background:#b00020;color:#fff;font:12px monospace;direction:ltr;z-index:9999";
+    document.body.appendChild(box); }
+  box.textContent += String(msg) + "\n";
+}
+window.addEventListener("error", e => showError(e.message));
+window.addEventListener("unhandledrejection", e => showError(e.reason && (e.reason.stack || e.reason.message) || e.reason));
+
+window.FaceApp = { loadModel, predict, startCamera, showError };
+window.dispatchEvent(new Event("faceapp-ready"));
+</script>
+<!-- ============ END OF FIXED TECHNICAL BLOCK ============ -->
+
+<script type="module">
+// ---------- the app (everything below uses only FaceApp from the technical block) ----------
+
+// One row per label in labels.json: the Hebrew name, color, emoji and line for the personal card.
+// When your own model is ready, replace these rows with your people (the keys are the folder names).
+const PEOPLE = {
+  cats: { name: "חתול", emoji: "🐱", color: "#FEF3C7", line: "מיאו! זה חתול" },
+  dogs: { name: "כלב", emoji: "🐶", color: "#DBEAFE", line: "הב הב! זה כלב" },
+};
+const UNSURE_BELOW = 0.70;   // below this: "לא בטוח"
+const WOW_FROM = 0.90;       // from this: the personal card
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  loading: $("loading-screen"), spinner: $("spinner"), loadText: $("load-text"), loadError: $("load-error"),
+  app: $("app"), known: $("known"), video: $("camera"), photo: $("photo"), vfMessage: $("vf-message"),
+  flash: $("flash"), backToCamera: $("back-to-camera"), result: $("result"),
+  shutter: $("shutter"), fileInput: $("file-input"), switchCam: $("switch-cam"),
+  loadDetail: $("load-detail"), demoBtn: $("demo-btn"), demoBanner: $("demo-banner"),
+  testCard: $("test-card"), testMode: $("test-mode"), liveMode: $("live-mode"),
+};
+
+let labels = [];
+let facing = "user";
+let demo = false;          // demo mode: made-up answers, only to see the design
+let busy = false;          // true while the model is answering
+let lastResults = null;    // the last answer, [{label, prob}] highest first
+let shownKey = "";         // what the result area shows now, like "card:cats" (for continuous detection)
+let photoUrl = null;       // the photo from the gallery, while it is shown in the square
+
+function hebrewName(label) {
+  return (PEOPLE[label] && PEOPLE[label].name) || label;
+}
+
+// Small helper: make an element with a class and text.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function setResult(...nodes) {
+  els.result.replaceChildren(...nodes);
+  els.result.classList.remove("fade");
+  void els.result.offsetWidth;            // restart the fade-in animation
+  els.result.classList.add("fade");
+}
+
+function bar(prob, color, showPct = true) {
+  const row = el("div", "bar-row");
+  const track = el("div", "bar");
+  const fill = el("span");
+  fill.style.width = Math.round(prob * 100) + "%";
+  fill.style.background = color;
+  track.append(fill);
+  const pct = el("span", "pct", Math.round(prob * 100) + "%");
+  pct.style.color = color;
+  row.append(track);
+  if (showPct) row.append(pct);
+  return row;
+}
+
+function showWaiting() {
+  const dots = el("div", "dots");
+  dots.append(el("span"), el("span"), el("span"));
+  setResult(dots);
+}
+
+function showAnswer(results, live = false) {
+  lastResults = results;
+  const top = results[0];
+  let kind, nodes;
+  if (top.prob < UNSURE_BELOW) {
+    kind = "unsure";
+    nodes = [
+      el("p", "res-unsure", "לא בטוח"),
+      el("p", "res-sub", "אולי " + hebrewName(top.label) + " · " + Math.round(top.prob * 100) + "%"),
+      bar(top.prob, "var(--orange)", false),
+    ];
+  } else if (top.prob >= WOW_FROM && PEOPLE[top.label]) {
+    kind = "card";
+    nodes = [personCard(top.label, top.prob)];
+  } else {
+    kind = "sure";
+    nodes = [el("p", "res-name", hebrewName(top.label)), bar(top.prob, "var(--green)")];
+  }
+  // In continuous detection the answer is drawn again every half second.
+  // The animation, confetti and vibration come only when the answer changes (another person, or sure / not sure).
+  const key = kind === "unsure" ? "unsure" : kind + ":" + top.label;
+  const isNew = !live || key !== shownKey;
+  shownKey = key;
+  if (isNew) {
+    if (kind === "card") nodes[0].classList.add("pop");
+    setResult(...nodes);
+    if (kind === "card") throwConfetti();
+    buzz(kind === "card" ? [40, 60, 40] : 30);
+  } else {
+    els.result.replaceChildren(...nodes);
+  }
+  renderTestCard();
+}
+
+// A short vibration when an answer appears. Android only: iPhone does not support it.
+// The browser allows it only after the first tap on the page.
+function buzz(pattern) {
+  const tapped = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+  if (navigator.vibrate && tapped) navigator.vibrate(pattern);
+}
+
+// The wow feature: a card in the person's own color, with their emoji and line, and a little confetti.
+const CONFETTI_COLORS = ["#60A5FA", "#F472B6", "#4ADE80", "#FACC15"];   // deeper shades of the four personal colors
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function personCard(label, prob) {
+  const person = PEOPLE[label];
+  const card = el("div", "card");
+  card.style.background = person.color;
+  const head = el("div", "card-head");
+  head.append(el("span", "card-emoji", person.emoji), el("p", "res-name", person.name));
+  card.append(head, el("p", "card-line", person.line), bar(prob, "var(--green)"));
+  return card;
+}
+
+function throwConfetti() {
+  if (reduceMotion) return;
+  const layer = el("div", "confetti");
+  document.body.append(layer);
+  const fall = window.innerHeight + 30;
+  for (let i = 0; i < 36; i++) {
+    const piece = el("i");
+    piece.style.left = Math.random() * 100 + "%";
+    piece.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+    const drift = (Math.random() - 0.5) * 120;
+    const spin = (Math.random() - 0.5) * 720;
+    piece.animate(
+      [{ transform: "translate(0, 0) rotate(0deg)" }, { transform: `translate(${drift}px, ${fall}px) rotate(${spin}deg)` }],
+      { duration: 1200 + Math.random() * 600, delay: Math.random() * 200, easing: "cubic-bezier(0.25, 0.6, 0.4, 1)", fill: "forwards" },
+    );
+    layer.append(piece);
+  }
+  setTimeout(() => layer.remove(), 2200);
+}
+
+// Test mode: every probability with 4 digits, by the names in labels.json, highest first.
+// Compare these numbers with the contract-check cell in Colab.
+function renderTestCard() {
+  if (!els.testMode.checked || !lastResults) { els.testCard.hidden = true; return; }
+  const rows = lastResults.map(({ label, prob }) => {
+    const row = el("div", "test-row");
+    row.append(el("span", "lbl", label), el("span", "val", prob.toFixed(4)));
+    return row;
+  });
+  els.testCard.replaceChildren(el("p", "test-title", demo ? "מצב בדיקה · מספרים מדומים" : "מצב בדיקה · ההסתברויות מהמודל"), ...rows);
+  els.testCard.hidden = false;
+}
+
+els.testMode.checked = localStorage.getItem("test-mode") === "on";
+els.testMode.addEventListener("change", () => {
+  localStorage.setItem("test-mode", els.testMode.checked ? "on" : "off");
+  renderTestCard();
+});
+
+function showProblem(err) {
+  setResult(el("p", "res-error", "משהו השתבש, נסו שוב"));
+  const text = err && (err.stack || err.message) || err;
+  if (window.FaceApp) window.FaceApp.showError(text); else console.error(text);
+}
+
+// Demo mode only: a made-up answer, so the design can be seen without the model.
+function fakePredict() {
+  const names = labels.length ? labels : Object.keys(PEOPLE);
+  const winner = Math.floor(Math.random() * names.length);
+  const top = 0.5 + Math.random() * 0.5;
+  const rest = (1 - top) / Math.max(1, names.length - 1);
+  return names.map((label, i) => ({ label, prob: i === winner ? top : rest })).sort((a, b) => b.prob - a.prob);
+}
+
+function runModel(source) {
+  return demo ? Promise.resolve(fakePredict()) : window.FaceApp.predict(source);
+}
+
+// Runs the model on the camera or on the photo, and shows the answer.
+// live = true: a check of continuous detection (no dots, and it gives way to a press or a photo).
+async function recognize(source, live = false) {
+  while (busy && !live) await new Promise(r => setTimeout(r, 30));   // a press waits for a check that is running
+  if (busy) return;
+  busy = true;
+  const waitTimer = live ? null : setTimeout(showWaiting, 150);   // the dots appear only if the answer takes a moment
+  try {
+    const results = await runModel(source);
+    clearTimeout(waitTimer);
+    if (live && (!els.liveMode.checked || !els.photo.hidden)) return;   // turned off, or a photo was chosen meanwhile
+    showAnswer(results, live);
+  } catch (err) {
+    clearTimeout(waitTimer);
+    if (live) setLive(false);              // do not repeat the same error every half second
+    showProblem(err);
+  } finally {
+    busy = false;
+  }
+}
+
+// Continuous detection: when the toggle is on, the camera is checked every half second, without pressing.
+const LIVE_EVERY_MS = 500;
+let liveTimer = null;
+
+async function liveTick() {
+  liveTimer = null;
+  if (!els.liveMode.checked) return;
+  if (!document.hidden && els.photo.hidden && cameraIsLive() && !busy && !switching) await recognize(els.video, true);
+  if (els.liveMode.checked && !liveTimer) liveTimer = setTimeout(liveTick, LIVE_EVERY_MS);
+}
+
+function setLive(on) {
+  els.liveMode.checked = on;
+  localStorage.setItem("live-mode", on ? "on" : "off");
+  clearTimeout(liveTimer);
+  liveTimer = null;
+  shownKey = "";
+  if (on) liveTimer = setTimeout(liveTick, 0);
+}
+
+els.liveMode.addEventListener("change", () => setLive(els.liveMode.checked));
+setLive(localStorage.getItem("live-mode") === "on");
+
+function cameraIsLive() {
+  return Boolean(els.video.srcObject) && els.video.readyState >= 2 && els.video.videoWidth > 0;
+}
+
+function showCameraAgain() {
+  els.photo.hidden = true;
+  els.backToCamera.hidden = true;
+  els.video.hidden = false;
+  if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
+  els.vfMessage.hidden = cameraIsLive();
+  setResult(el("p", "hint", "שימו את הפרצוף בריבוע ולחצו צלם"));
+  lastResults = null;
+  shownKey = "";
+  renderTestCard();
+}
+
+// The capture button: on the live camera it takes the answer; on a gallery photo it goes back to the camera.
+els.shutter.addEventListener("click", () => {
+  if (!els.photo.hidden) { showCameraAgain(); return; }
+  if (!cameraIsLive()) {
+    setResult(el("p", "hint", "אין מצלמה פעילה. אפשר לבחור תמונה מהגלריה"));
+    return;
+  }
+  els.flash.classList.remove("on");
+  void els.flash.offsetWidth;
+  els.flash.classList.add("on");
+  recognize(els.video);
+});
+
+// "בחר תמונה": show the photo in the square (cut to a square, like the model sees it) and recognize it.
+els.fileInput.addEventListener("change", async () => {
+  const file = els.fileInput.files && els.fileInput.files[0];
+  els.fileInput.value = "";                 // so the same photo can be chosen again
+  if (!file) return;
+  try {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = URL.createObjectURL(file);
+    els.photo.src = photoUrl;
+    await els.photo.decode();
+    els.photo.hidden = false;
+    els.video.hidden = true;
+    els.vfMessage.hidden = true;
+    els.backToCamera.hidden = false;
+    await recognize(els.photo);
+  } catch (err) {
+    showProblem(err);
+  }
+});
+
+els.backToCamera.addEventListener("click", showCameraAgain);
+
+// The technical block is a module that loads the engine from the internet; wait until it is ready.
+function waitForFaceApp(ms) {
+  if (window.FaceApp) return Promise.resolve(window.FaceApp);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("the technical block did not load: check the internet connection")), ms);
+    window.addEventListener("faceapp-ready", () => { clearTimeout(timer); resolve(window.FaceApp); }, { once: true });
+  });
+}
+
+// The square when there is no camera: what happened, what to do, and a "בחר תמונה" button.
+function showNoCamera(err) {
+  const name = err && err.name;
+  let title = "אין גישה למצלמה";
+  let text = "אפשר לאשר בהגדרות הדפדפן, או לבחור תמונה מהגלריה";
+  if (!navigator.mediaDevices) {
+    title = "המצלמה עובדת רק בכתובת מאובטחת";
+    text = "פתחו את הקישור שמתחיל ב־https, או בחרו תמונה מהגלריה";
+  } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+    title = "לא נמצאה מצלמה";
+    text = "אפשר לבחור תמונה מהגלריה";
+  } else if (name === "NotReadableError") {
+    title = "המצלמה תפוסה";
+    text = "סגרו אפליקציות אחרות שמשתמשות במצלמה, או בחרו תמונה מהגלריה";
+  }
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("width", "36"); icon.setAttribute("height", "36"); icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("fill", "none"); icon.setAttribute("stroke", "currentColor"); icon.setAttribute("stroke-width", "1.6");
+  icon.setAttribute("stroke-linecap", "round"); icon.setAttribute("stroke-linejoin", "round"); icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = '<path d="M8.297 4.289a.997 .997 0 0 1 .703 -.289h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v8m-1.187 2.828c-.249 .11 -.524 .172 -.813 .172h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h1c.298 0 .58 -.065 .834 -.181"/><path d="M10.422 10.448a3 3 0 1 0 4.15 4.098"/><path d="M3 3l18 18"/>';
+  const pick = el("button", "btn-dark", "בחר תמונה");
+  pick.addEventListener("click", () => els.fileInput.click());
+  els.vfMessage.replaceChildren(icon, el("p", "vf-title", title), el("p", "vf-text", text), pick);
+  els.vfMessage.hidden = false;
+}
+
+async function openCamera() {
+  try {
+    if (!window.FaceApp) throw new Error("no technical block");
+    await window.FaceApp.startCamera(els.video, facing);
+    els.video.classList.toggle("mirror", facing === "user");
+    els.vfMessage.hidden = true;
+  } catch (err) {
+    showNoCamera(err);
+  }
+  updateSwitchButton();
+}
+
+// The switch button shows only when the device has more than one camera (phones yes, most laptops no).
+async function updateSwitchButton() {
+  let cameras = 0;
+  try {
+    if (els.video.srcObject) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      cameras = devices.filter(d => d.kind === "videoinput").length;
+    }
+  } catch (_) { cameras = 0; }
+  els.switchCam.classList.toggle("invisible", cameras < 2);
+}
+
+// Front camera <-> back camera. If the other camera does not open, go back to the one that worked.
+let switching = false;
+els.switchCam.addEventListener("click", async () => {
+  if (switching || busy) return;
+  switching = true;
+  const before = facing;
+  facing = facing === "user" ? "environment" : "user";
+  els.switchCam.classList.toggle("turned");
+  if (!els.photo.hidden) showCameraAgain();
+  try {
+    await window.FaceApp.startCamera(els.video, facing);
+    els.video.classList.toggle("mirror", facing === "user");
+    els.vfMessage.hidden = true;
+    updateSwitchButton();
+  } catch (err) {
+    facing = before;
+    els.switchCam.classList.toggle("turned");
+    await openCamera();
+  } finally {
+    switching = false;
+  }
+});
+
+function showMainScreen() {
+  els.known.textContent = "אני מכיר את: " + labels.map(hebrewName).join(", ");
+  els.loading.hidden = true;
+  els.app.hidden = false;
+}
+
+// Demo mode: when the model can't load (for example in a preview inside a chat), show the design with made-up answers.
+function enterDemo() {
+  demo = true;
+  if (!labels.length) labels = Object.keys(PEOPLE);
+  els.demoBanner.hidden = false;
+  showMainScreen();
+  openCamera();
+}
+
+async function start() {
+  if (new URLSearchParams(location.search).has("demo")) { enterDemo(); return; }
+  try {
+    const FaceApp = await waitForFaceApp(30000);
+    labels = await FaceApp.loadModel();
+    showMainScreen();
+    setupOffline();
+    await openCamera();
+  } catch (err) {
+    els.spinner.hidden = true;
+    els.loadText.hidden = true;
+    els.loadError.hidden = false;
+    els.loadError.textContent = "לא הצלחנו לטעון את המודל. בדקו שיש אינטרנט, ושהקבצים model.tflite ו־labels.json נמצאים ליד index.html.";
+    els.loadDetail.hidden = false;
+    els.loadDetail.textContent = String(err && err.message || err);
+    els.demoBtn.hidden = false;
+    if (window.FaceApp) window.FaceApp.showError(err && (err.stack || err.message) || err);
+  }
+}
+
+// Offline: sw.js saves the files on the phone, so next time the app opens even without internet.
+// LiteRT.js and the font were already loaded before sw.js started, so we send it their addresses to save.
+async function setupOffline() {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    const urls = performance.getEntriesByType("resource").map(entry => entry.name);
+    if (reg.active) reg.active.postMessage({ type: "save", urls });
+  } catch (err) {
+    console.warn("offline mode is not available here:", err);
+  }
+}
+
+els.demoBtn.addEventListener("click", enterDemo);
+
+start();
+</script>
+</body>
+</html>

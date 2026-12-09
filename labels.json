@@ -1,0 +1,14 @@
+{
+ "labels": [
+  "cats",
+  "dogs"
+ ],
+ "input_shape": [
+  1,
+  160,
+  160,
+  3
+ ],
+ "input": "RGB photo, center square, resized to the input size; float32 pixels 0-255; no extra normalization (it is inside the model); the photo upright",
+ "output": "softmax probabilities, one per label, in this order"
+}

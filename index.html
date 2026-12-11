@@ -104,8 +104,13 @@
   .credit::before, .credit::after { content: ""; height: 1px; width: 36px; background: var(--line); }
   .credit b { color: var(--text); font-weight: 500; }
   #loading-screen .credit { position: absolute; bottom: calc(24px + env(safe-area-inset-bottom)); left: 0; right: 0; }
-  #load-detail { margin: 0; max-width: 320px; font: 12px ui-monospace, monospace; color: var(--muted);
+  #load-detail { margin: 0; max-width: 320px; font: 13px ui-monospace, monospace; color: var(--muted);
     direction: ltr; text-align: left; white-space: pre-wrap; }
+
+  /* the red error panel of the technical block: a tap closes it (the block itself is not changed) */
+  #error-box { cursor: pointer; }
+  #error-box::before { content: "נגיעה בפס סוגרת אותו ✕"; display: block; direction: rtl; text-align: right;
+    font: 13px "Heebo", system-ui, sans-serif; opacity: 0.85; margin-bottom: 4px; }
 
   /* buttons with text */
   .btn-dark, .btn-light { min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: inherit; font-size: 15px; cursor: pointer; }
@@ -115,6 +120,7 @@
   /* no camera: message inside the square */
   .vf-title { margin: 0; font-size: 15px; font-weight: 500; color: var(--text); }
   .vf-text { margin: 0; max-width: 260px; font-size: 13px; color: var(--muted); }
+  .vf-buttons { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
   /* demo mode banner */
   .demo-banner { margin-top: 8px; padding: 8px 12px; border-radius: 12px; background: #FEF3C7; color: #92400E;
@@ -265,10 +271,10 @@ window.dispatchEvent(new Event("faceapp-ready"));
 // ---------- the app (everything below uses only FaceApp from the technical block) ----------
 
 // One row per label in labels.json: the Hebrew name, color, emoji and line for the personal card.
-// When your own model is ready, replace these rows with your people (the keys are the folder names).
+// The keys are the folder names from the notebook (my_faces/train/eliav, my_faces/train/eliya).
 const PEOPLE = {
-  cats: { name: "חתול", emoji: "🐱", color: "#FEF3C7", line: "מיאו! זה חתול" },
-  dogs: { name: "כלב", emoji: "🐶", color: "#DBEAFE", line: "הב הב! זה כלב" },
+  eliav: { name: "אליאב", emoji: "😎", color: "#DBEAFE", line: "היי אליאב! חנוכה שמח" },
+  eliya: { name: "אליה", emoji: "🕎", color: "#DCFCE7", line: "היי אליה! חנוכה שמח" },
 };
 const UNSURE_BELOW = 0.70;   // below this: "לא בטוח"
 const WOW_FROM = 0.90;       // from this: the personal card
@@ -303,6 +309,12 @@ function el(tag, className, text) {
   return node;
 }
 
+// The percent on the screen is rounded down: 69.6% shows 69% (under 70%: "לא בטוח"), 89.6% shows 89% (no card yet).
+// Test mode still shows the exact number with 4 digits.
+function percent(prob) {
+  return Math.floor(prob * 100) + "%";
+}
+
 function setResult(...nodes) {
   els.result.replaceChildren(...nodes);
   els.result.classList.remove("fade");
@@ -317,7 +329,7 @@ function bar(prob, color, showPct = true) {
   fill.style.width = Math.round(prob * 100) + "%";
   fill.style.background = color;
   track.append(fill);
-  const pct = el("span", "pct", Math.round(prob * 100) + "%");
+  const pct = el("span", "pct", percent(prob));
   pct.style.color = color;
   row.append(track);
   if (showPct) row.append(pct);
@@ -338,7 +350,7 @@ function showAnswer(results, live = false) {
     kind = "unsure";
     nodes = [
       el("p", "res-unsure", "לא בטוח"),
-      el("p", "res-sub", "אולי " + hebrewName(top.label) + " · " + Math.round(top.prob * 100) + "%"),
+      el("p", "res-sub", "אולי " + hebrewName(top.label) + " · " + percent(top.prob)),
       bar(top.prob, "var(--orange)", false),
     ];
   } else if (top.prob >= WOW_FROM && PEOPLE[top.label]) {
@@ -491,21 +503,27 @@ function cameraIsLive() {
   return Boolean(els.video.srcObject) && els.video.readyState >= 2 && els.video.videoWidth > 0;
 }
 
+// The line under the square before an answer: what to do now.
+function showHint() {
+  setResult(el("p", "hint", cameraIsLive() ? "שימו את הפרצוף בריבוע ולחצו צלם" : "בחרו תמונה מהגלריה"));
+}
+
 function showCameraAgain() {
   els.photo.hidden = true;
   els.backToCamera.hidden = true;
   els.video.hidden = false;
   if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
   els.vfMessage.hidden = cameraIsLive();
-  setResult(el("p", "hint", "שימו את הפרצוף בריבוע ולחצו צלם"));
+  showHint();
   lastResults = null;
   shownKey = "";
   renderTestCard();
 }
 
 // The capture button: on the live camera it takes the answer; on a gallery photo it goes back to the camera.
-els.shutter.addEventListener("click", () => {
+els.shutter.addEventListener("click", async () => {
   if (!els.photo.hidden) { showCameraAgain(); return; }
+  while (switching) await new Promise(r => setTimeout(r, 30));   // wait until the other camera is open
   if (!cameraIsLive()) {
     setResult(el("p", "hint", "אין מצלמה פעילה. אפשר לבחור תמונה מהגלריה"));
     return;
@@ -517,14 +535,27 @@ els.shutter.addEventListener("click", () => {
 });
 
 // "בחר תמונה": show the photo in the square (cut to a square, like the model sees it) and recognize it.
+let pickCount = 0;                         // counts the choices, so only the newest photo is shown
 els.fileInput.addEventListener("change", async () => {
   const file = els.fileInput.files && els.fileInput.files[0];
   els.fileInput.value = "";                 // so the same photo can be chosen again
   if (!file) return;
+  const myPick = ++pickCount;
+  const url = URL.createObjectURL(file);
+  const probe = new Image();
+  probe.src = url;
+  try {
+    await probe.decode();                   // first check that the file really is a picture
+  } catch (err) {
+    URL.revokeObjectURL(url);
+    if (myPick === pickCount) setResult(el("p", "res-error", "את הקובץ הזה אי אפשר לפתוח כתמונה. נסו תמונה אחרת (JPG או PNG)"));
+    return;
+  }
+  if (myPick !== pickCount) { URL.revokeObjectURL(url); return; }   // another photo was chosen meanwhile
   try {
     if (photoUrl) URL.revokeObjectURL(photoUrl);
-    photoUrl = URL.createObjectURL(file);
-    els.photo.src = photoUrl;
+    photoUrl = url;
+    els.photo.src = url;
     await els.photo.decode();
     els.photo.hidden = false;
     els.video.hidden = true;
@@ -537,6 +568,12 @@ els.fileInput.addEventListener("change", async () => {
 });
 
 els.backToCamera.addEventListener("click", showCameraAgain);
+
+// A tap on the red error panel closes it, so it never hides the buttons. The next error opens it again.
+document.addEventListener("click", (e) => {
+  const box = e.target.closest && e.target.closest("#error-box");
+  if (box) box.remove();
+});
 
 // The technical block is a module that loads the engine from the internet; wait until it is ready.
 function waitForFaceApp(ms) {
@@ -569,8 +606,18 @@ function showNoCamera(err) {
   icon.innerHTML = '<path d="M8.297 4.289a.997 .997 0 0 1 .703 -.289h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v8m-1.187 2.828c-.249 .11 -.524 .172 -.813 .172h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h1c.298 0 .58 -.065 .834 -.181"/><path d="M10.422 10.448a3 3 0 1 0 4.15 4.098"/><path d="M3 3l18 18"/>';
   const pick = el("button", "btn-dark", "בחר תמונה");
   pick.addEventListener("click", () => els.fileInput.click());
-  els.vfMessage.replaceChildren(icon, el("p", "vf-title", title), el("p", "vf-text", text), pick);
+  const buttons = el("div", "vf-buttons");
+  buttons.append(pick);
+  // "נסו שוב": after allowing the camera in the settings, or closing the app that used it. Not when there is no camera at all.
+  const canRetry = navigator.mediaDevices && name !== "NotFoundError" && name !== "OverconstrainedError";
+  if (canRetry) {
+    const retry = el("button", "btn-light", "נסו שוב");
+    retry.addEventListener("click", () => openCamera());
+    buttons.append(retry);
+  }
+  els.vfMessage.replaceChildren(icon, el("p", "vf-title", title), el("p", "vf-text", text), buttons);
   els.vfMessage.hidden = false;
+  if (els.photo.hidden && !lastResults) showHint();
 }
 
 async function openCamera() {
@@ -579,6 +626,7 @@ async function openCamera() {
     await window.FaceApp.startCamera(els.video, facing);
     els.video.classList.toggle("mirror", facing === "user");
     els.vfMessage.hidden = true;
+    if (els.photo.hidden && !lastResults) showHint();
   } catch (err) {
     showNoCamera(err);
   }
@@ -599,8 +647,9 @@ async function updateSwitchButton() {
 
 // Front camera <-> back camera. If the other camera does not open, go back to the one that worked.
 let switching = false;
+// A detection that is running already took its picture at its start, so switching now does not disturb it.
 els.switchCam.addEventListener("click", async () => {
-  if (switching || busy) return;
+  if (switching) return;
   switching = true;
   const before = facing;
   facing = facing === "user" ? "environment" : "user";
@@ -640,6 +689,7 @@ async function start() {
   try {
     const FaceApp = await waitForFaceApp(30000);
     labels = await FaceApp.loadModel();
+    await checkLabels(FaceApp);
     showMainScreen();
     setupOffline();
     await openCamera();
@@ -647,11 +697,24 @@ async function start() {
     els.spinner.hidden = true;
     els.loadText.hidden = true;
     els.loadError.hidden = false;
-    els.loadError.textContent = "לא הצלחנו לטעון את המודל. בדקו שיש אינטרנט, ושהקבצים model.tflite ו־labels.json נמצאים ליד index.html.";
+    els.loadError.textContent = (err && err.hebrew) || "לא הצלחנו לטעון את המודל. בדקו שיש אינטרנט, ושהקבצים model.tflite ו־labels.json נמצאים ליד index.html.";
     els.loadDetail.hidden = false;
     els.loadDetail.textContent = String(err && err.message || err);
     els.demoBtn.hidden = false;
     if (window.FaceApp) window.FaceApp.showError(err && (err.stack || err.message) || err);
+  }
+}
+
+// model.tflite and labels.json must come from the same run of the notebook: as many names as the model gives numbers.
+// One quick run on a tiny empty picture tells how many numbers the model gives.
+async function checkLabels(FaceApp) {
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 8;
+  const results = await FaceApp.predict(probe);
+  if (results.length !== labels.length) {
+    const err = new Error("labels.json has " + labels.length + " names, but model.tflite gives " + results.length + " numbers");
+    err.hebrew = "השמות ב־labels.json לא מתאימים למודל. העלו את model.tflite ואת labels.json יחד, מאותה ריצה של המחברת.";
+    throw err;
   }
 }
 

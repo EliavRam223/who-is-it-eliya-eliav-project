@@ -52,7 +52,9 @@ async function savedFirst(req) {
 async function internetFirst(req) {
   const cache = await caches.open(CACHE);
   try {
-    const res = await fetch(req);
+    // "no-cache": always ask the server if there is a newer file (cheap when nothing changed),
+    // so a new model.tflite + labels.json are used together at once, and never an old copy of one of them.
+    const res = await (req.mode === "navigate" ? fetch(req) : fetch(req, { cache: "no-cache" }));
     if (res.ok) cache.put(keyOf(req.url), res.clone());
     return res;
   } catch (err) {
